@@ -1,14 +1,14 @@
 import asyncio
 import functools
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any, Optional
 
 import discord
-from qa import ask_streaming
 from discord.ext import commands
-import re
+from qa import ask_streaming
 
-TOOL_DEFINITIONS =  [
+TOOL_DEFINITIONS = [
   {
     "type": "function",
     "function": {
@@ -20,11 +20,11 @@ TOOL_DEFINITIONS =  [
           "title": { "type": "string", "description": "The title of the task." },
           "assignee_name": { "type": "string", "description": "Optional display name of the user assigned." }
         },
-        "required": [ "title"]
+        "required": ["title"]
       }
     }
   },
-       {
+  {
     "type": "function",
     "function": {
       "name": "web_search",
@@ -173,7 +173,7 @@ TOOL_DEFINITIONS =  [
           "time_str": { "type": "string", "description": "Time string format: 'YYYY-MM-DD HH:MM', 'tomorrow HH:MM', or 'in Xh/Xm'." },
           "message": { "type": "string", "description": "The reminder text message." }
         },
-        "required": [ "user_id", "time_str", "message"]
+        "required": ["user_id", "time_str", "message"]
       }
     }
   },
@@ -195,7 +195,7 @@ TOOL_DEFINITIONS =  [
   #   "type": "function",
   #   "function": {
   #     "name": "start_basta_game",
-  #     "description": "Start a Luis Basta game in a specified Discord channel.",
+  #     "description": "Start a Basta game in a specified Discord channel.",
   #     "parameters": {
   #       "type": "object",
   #       "properties": {
@@ -209,7 +209,7 @@ TOOL_DEFINITIONS =  [
   #   "type": "function",
   #   "function": {
   #     "name": "start_battleship_game",
-  #     "description": "Start Don Raulito's Battleship game in a specified Discord channel.",
+  #     "description": "Start Don's Battleship game in a specified Discord channel.",
   #     "parameters": {
   #       "type": "object",
   #       "properties": {
@@ -222,11 +222,10 @@ TOOL_DEFINITIONS =  [
 ]
 
 
-
 def handle_thinking_stream(send_func):
     """
-    Decorator that wraps a send function taking a single `msg` argument. 
-    Tracks <think> and </think> states, automatically applying delete_after=2.0 
+    Decorator that wraps a send function taking a single `msg` argument.
+    Tracks <think> and </think> states, automatically applying delete_after=7.0
     to thought blocks.
     """
     in_think_block = False
@@ -234,30 +233,24 @@ def handle_thinking_stream(send_func):
     @functools.wraps(send_func)
     async def wrapper(msg: str):
         nonlocal in_think_block
-        
+
         if not isinstance(msg, str):
             return await send_func(msg)
 
-        # Check for state changes within the chunk/message
-        if in_think_block==False and "<think>" in msg and not in_think_block:
+        if not in_think_block and "<think>" in msg:
             in_think_block = True
-            #set send and return
             return await send_func(msg, delete_after=7.0)
-            
+
         if in_think_block and ("</think>" in msg or "<think>" in msg):
             in_think_block = False
-            # Strip tags and send the tail of the think block with a delay before turning off
-            clean_msg = msg.replace("</think>", "").strip()
-            clean_msg = clean_msg.replace("<think>", "").strip()
+            clean_msg = msg.replace("</think>", "").replace("<think>", "").strip()
             if clean_msg:
                 return await send_func(clean_msg, delete_after=7.0)
             return
 
         if in_think_block:
-            # Inside think block: send temporarily
             return await send_func(msg, delete_after=7.0)
-        
-        # Normal message sending
+
         return await send_func(msg)
 
     return wrapper
@@ -298,31 +291,30 @@ class AIChatCog(commands.Cog):
             self.tools["start_basta_game"] = games_cog.start_basta_game
             self.tools["start_battleship_game"] = games_cog.start_battleship_game
 
-    def get_tool_definitions(self) -> dict[str, Any]:
+    def get_tool_definitions(self) -> list[dict[str, Any]]:
         return TOOL_DEFINITIONS
 
     async def execute_tool(self, tool_name: str, arguments: dict[str, Any]) -> Any:
         if not self.tools:
             self._register_tools()
-        
+
         tool = self.tools.get(tool_name)
         if not tool:
             return {"error": f"Tool '{tool_name}' not found."}
-        
+
         try:
             if asyncio.iscoroutinefunction(tool):
                 return await tool(**arguments)
-            else:
-                return tool(**arguments)
+            return tool(**arguments)
         except Exception as e:
             return {"error": str(e)}
 
     async def ask_question(
-        self, 
+        self,
         guild_id: Optional[int],
-        channel_id: str, 
-        question: str, 
-        user_name: str = "User", 
+        channel_id: str,
+        question: str,
+        user_name: str = "User",
         on_sentence: Callable[[str], Awaitable[None]] = None,
     ):
         await ask_streaming(
@@ -330,12 +322,9 @@ class AIChatCog(commands.Cog):
             channel_id=channel_id,
             question=question.strip(),
             user_name=user_name,
-            on_sentence=on_sentence, 
-            bot_cog=self
+            on_sentence=on_sentence,
+            bot_cog=self,
         )
-
-
-        
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
@@ -355,10 +344,17 @@ class AIChatCog(commands.Cog):
             async with message.channel.typing():
                 resp = msg[len("cobraxava") + 1:]
                 channel_id = str(message.channel.id)
-                await self.ask_question(guild_id=message.guild.id if message.guild else None, channel_id=channel_id, question=resp, user_name=message.author.global_name or message.author.name, on_sentence=handle_thinking_stream(message.channel.send))
+                await self.ask_question(
+                    guild_id=message.guild.id if message.guild else None,
+                    channel_id=channel_id,
+                    question=resp,
+                    user_name=message.author.global_name or message.author.name,
+                    on_sentence=handle_thinking_stream(message.channel.send),
+                )
 
         if "hello" in msg and "cobraxava" in msg:
             await message.channel.send("Hellowwww, enjoy our server !!!")
+
 
 async def setup(bot: commands.Bot):
     await bot.add_cog(AIChatCog(bot))

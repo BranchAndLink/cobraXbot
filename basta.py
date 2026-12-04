@@ -87,7 +87,7 @@ class Basta:
                 rotated_text_image = text_image.rotate(angle, expand=1)
                 image.paste(rotated_text_image, (x, y), rotated_text_image)
 
-            png_image = Image.open('luis.png').convert('RGBA')
+            png_image = Image.open('raul.png').convert('RGBA')
             w, h = png_image.size
             png_size = (w // 2, h // 2)
             png_image = png_image.resize(png_size)
