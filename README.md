@@ -1,26 +1,24 @@
 # cobraXbot
 
-An internal Discord bot built for our team, combining hand-written modules, vibe-coded components, and AI-refactored improvements.
+Our team's own Discord bot, put together from a mix of hand-written code, quick experiments, and AI-cleaned pieces.
 
-## Project Structure
+## What it does
 
-* `disbot.py` (`MyBot`) — Entrypoint that configures Discord intents, loads cogs in `setup_hook`, syncs application commands, and starts the bot via `DISCORD_TOKEN`.
-* `run_server.sh` (or your `llama.cpp` launcher script) — Starts the local `llama-server` instance (`PORT=9888`, `CONTEXT_SIZE=2048`) using `${HOME}` and optional `LLAMA_SERVER` override.
-* `ai_cog.py` (`AIChatCog`) & `qa.py` — Connects to the local LLM server (`http://localhost:9888/completion`), maintains per-channel history, and dispatches tool calls (`TOOL_DEFINITIONS`).
-* `games_cog.py` (`GamesCog`), `basta.py` (`Basta`), & `don_battleship.py` (`DonBattleShip`) — Runs Basta and Battleship rounds with `/game basta` and `/game ship` commands, background loops, and `on_message` input handling.
-* `kanban_cog.py` (`KanbanCog`) — Persists per-guild tasks in `kanban.db` with slash commands (`/task_*`, `/kanban_help`) and helper methods.
-* `mod_cog.py` (`Moderation`) — Stores warnings in `warnings.db` and provides moderation slash commands (`/warn`, `/list_warns`, `/clear_warns`, `/clear`, `/slowmode`, `/mod_help`).
-* `solve_cog.py` (`MathCog`) — Evaluates, simplifies, and solves math expressions and equations with SymPy via `!solve` and `solve_expression`.
-* `translations_cog.py` (`TranslationCog`) — Translates messages and custom text using `MyMemoryTranslator` and `langdetect` via `/translate` and the `Translate Message` context menu.
-* `voice_record_cog.py` (`VoiceRecord`) — Records per-user utterance segments using `voice_recv`, `opuslib`, and `ffmpeg` into `recordings/`, exports `transcript_timing.json`, and manages session zip archives.
+* Chats using a local model (`QWEN3-0.6B-Q5_K_M.gguf` on port `9888`), remembers recent channel messages, trims thought blocks automatically, and calls tools like tasks, reminders, math, and search.
+* Runs Basta and Battleship games right in a channel (`/game basta`, `/game ship`).
+* Keeps track of team tasks on a per-server Kanban board (`/task_*`).
+* Helps with moderation (`/warn`, `/clear`, `/slowmode`, and checking or clearing warnings).
+* Solves math expressions and equations (`!solve`).
+* Translates messages and text (`/translate` or right-clicking a message).
+* Records voice channel speech split by pauses into `.opus` clips plus a timing JSON, and zips or deletes recordings (`/start_record`, `/stop_record`, `/sample_record`, `/delete_record`).
 
+## Getting it running
 
-## Quick Start
-
-1. Install dependencies (`discord.py`, `discord-ext-voice-recv`, `opuslib`, `Pillow`, `numpy`, `httpx`, `sympy`, `deep-translator`, `langdetect`) and ensure `ffmpeg` and `llama-server` are available.
-2. Start the local LLM server on port `9888` (optionally setting `LLAMA_SERVER=/path/to/llama-server`).
-3. Set `DISCORD_TOKEN` in your environment and run the bot:
+1. Install the Python dependencies from `requirements.txt` (including `discord.py==2.7.1` and the custom voice receive git commit), and make sure `ffmpeg` and `llama-server` are installed.
+2. Start the local model server on port `9888`.
+3. Set `DISCORD_TOKEN` and run:
 ```bash
 python disbot.py
 
 ```
+
