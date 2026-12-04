@@ -4,13 +4,17 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+
 class KanbanCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.init_db()
 
+    def _connect(self) -> sqlite3.Connection:
+        return sqlite3.connect("kanban.db")
+
     def init_db(self):
-        with sqlite3.connect("kanban.db") as conn:
+        with self._connect() as conn:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS tasks (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -21,90 +25,111 @@ class KanbanCog(commands.Cog):
                     assignee_name TEXT
                 )
             """)
+            conn.commit()
 
     # --- Backend Helper Methods for AI Tool Invocation ---
 
-    def db_add_task(self, guild_id: str, title: str, assignee_id: Optional[str] = None, assignee_name: Optional[str] = None, **kwargs) -> int:
+    def db_add_task(
+        self,
+        guild_id: str,
+        title: str,
+        assignee_id: Optional[str] = None,
+        assignee_name: Optional[str] = None,
+        **kwargs,
+    ) -> int:
         clean_title = discord.utils.escape_markdown(title[:100])
-        with sqlite3.connect("kanban.db") as conn:
+        with self._connect() as conn:
             cursor = conn.cursor()
             cursor.execute(
                 "INSERT INTO tasks (guild_id, title, status, assignee_id, assignee_name) VALUES (?, ?, 'To Do', ?, ?)",
-                (guild_id, clean_title, assignee_id, assignee_name)
+                (guild_id, clean_title, assignee_id, assignee_name),
             )
+            conn.commit()
             return cursor.lastrowid
 
     def db_move_task(self, guild_id: str, task_id: int, status: str) -> bool:
-        with sqlite3.connect("kanban.db") as conn:
+        with self._connect() as conn:
             cursor = conn.cursor()
             cursor.execute(
                 "UPDATE tasks SET status = ? WHERE id = ? AND guild_id = ?",
-                (status, task_id, guild_id)
+                (status, task_id, guild_id),
             )
+            conn.commit()
             return cursor.rowcount > 0
 
     def db_assign_task(self, guild_id: str, task_id: int, assignee_id: str, assignee_name: str) -> bool:
-        with sqlite3.connect("kanban.db") as conn:
+        with self._connect() as conn:
             cursor = conn.cursor()
             cursor.execute(
                 "UPDATE tasks SET assignee_id = ?, assignee_name = ? WHERE id = ? AND guild_id = ?",
-                (assignee_id, assignee_name, task_id, guild_id)
+                (assignee_id, assignee_name, task_id, guild_id),
             )
+            conn.commit()
             return cursor.rowcount > 0
 
     def db_unassign_task(self, guild_id: str, task_id: int) -> bool:
-        with sqlite3.connect("kanban.db") as conn:
+        with self._connect() as conn:
             cursor = conn.cursor()
             cursor.execute(
                 "UPDATE tasks SET assignee_id = NULL, assignee_name = NULL WHERE id = ? AND guild_id = ?",
-                (task_id, guild_id)
+                (task_id, guild_id),
             )
+            conn.commit()
             return cursor.rowcount > 0
 
     def db_update_task(self, guild_id: str, task_id: int, title: str) -> bool:
         clean_title = discord.utils.escape_markdown(title[:100])
-        with sqlite3.connect("kanban.db") as conn:
+        with self._connect() as conn:
             cursor = conn.cursor()
             cursor.execute(
                 "UPDATE tasks SET title = ? WHERE id = ? AND guild_id = ?",
-                (clean_title, task_id, guild_id)
+                (clean_title, task_id, guild_id),
             )
+            conn.commit()
             return cursor.rowcount > 0
 
     def db_remove_task(self, guild_id: str, task_id: int) -> bool:
-        with sqlite3.connect("kanban.db") as conn:
+        with self._connect() as conn:
             cursor = conn.cursor()
             cursor.execute(
                 "DELETE FROM tasks WHERE id = ? AND guild_id = ?",
-                (task_id, guild_id)
+                (task_id, guild_id),
             )
+            conn.commit()
             return cursor.rowcount > 0
 
-    def db_get_board(self, guild_id: str, assignee_name: Optional[str] = None, status_filter: Optional[str] = None, limit: int = 20, offset: int = 0) -> list:
-        with sqlite3.connect("kanban.db") as conn:
+    def db_get_board(
+        self,
+        guild_id: str,
+        assignee_name: Optional[str] = None,
+        status_filter: Optional[str] = None,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> list:
+        with self._connect() as conn:
             cursor = conn.cursor()
             query = "SELECT id, title, status, assignee_id, assignee_name FROM tasks WHERE guild_id = ?"
             params = [guild_id]
-            
+
             if assignee_name:
                 query += " AND assignee_name = ?"
                 params.append(assignee_name)
             if status_filter:
                 query += " AND status = ?"
                 params.append(status_filter)
-                
-            query += " LIMIT ? OFFSET ?"
+
+            query += " ORDER BY id ASC LIMIT ? OFFSET ?"
             params.extend([limit, offset])
-            
+
             cursor.execute(query, tuple(params))
             return cursor.fetchall()
 
     def db_get_task(self, guild_id: str, task_id: int) -> Optional[tuple]:
-        with sqlite3.connect("kanban.db") as conn:
+        with self._connect() as conn:
             cursor = conn.cursor()
             cursor.execute(
                 "SELECT id, title, status, assignee_id, assignee_name FROM tasks WHERE guild_id = ? AND id = ?",
-                (guild_id, task_id)
+                (guild_id, task_id),
             )
             return cursor.fetchone()
 
@@ -115,9 +140,9 @@ class KanbanCog(commands.Cog):
         embed = discord.Embed(
             title="📋 Kanban Bot - Command Guide",
             description="Manage project tasks directly inside your server using slash commands.",
-            color=discord.Color.teal()
+            color=discord.Color.teal(),
         )
-        
+
         embed.add_field(
             name="🛠️ Commands",
             value=(
@@ -131,13 +156,13 @@ class KanbanCog(commands.Cog):
                 "• `/task_unassign <task_id>` — Remove assignment from a task\n"
                 "• `/kanban_help` — Display this help menu"
             ),
-            inline=False
+            inline=False,
         )
 
         embed.add_field(
             name="📊 Available Statuses",
             value="`Backlog` • `To Do` • `In Progress` • `In Review` • `Blocked` • `Done`",
-            inline=False
+            inline=False,
         )
 
         embed.add_field(
@@ -147,17 +172,17 @@ class KanbanCog(commands.Cog):
                 "2. `/task_move task_id: 1 status: In Progress`\n"
                 "3. `/task_board`"
             ),
-            inline=False
+            inline=False,
         )
 
         await interaction.response.send_message(embed=embed)
 
     @app_commands.command(name="task_add", description="Add a new task to the board")
     async def task_add(
-        self, 
-        interaction: discord.Interaction, 
-        title: str, 
-        assignee: Optional[discord.Member] = None
+        self,
+        interaction: discord.Interaction,
+        title: str,
+        assignee: Optional[discord.Member] = None,
     ):
         guild_id = str(interaction.guild_id)
         assignee_id = str(assignee.id) if assignee else None
@@ -199,14 +224,14 @@ class KanbanCog(commands.Cog):
 
     @app_commands.command(name="task_assign", description="Assign or reassign a task to a member")
     async def task_assign(
-        self, 
-        interaction: discord.Interaction, 
-        task_id: int, 
-        assignee: discord.Member
+        self,
+        interaction: discord.Interaction,
+        task_id: int,
+        assignee: discord.Member,
     ):
         guild_id = str(interaction.guild_id)
         success = self.db_assign_task(guild_id, task_id, str(assignee.id), assignee.display_name)
-        
+
         if not success:
             await interaction.response.send_message(f"❌ Task `#{task_id}` not found.", ephemeral=True)
             return
@@ -217,7 +242,7 @@ class KanbanCog(commands.Cog):
     async def task_unassign(self, interaction: discord.Interaction, task_id: int):
         guild_id = str(interaction.guild_id)
         success = self.db_unassign_task(guild_id, task_id)
-        
+
         if not success:
             await interaction.response.send_message(f"❌ Task `#{task_id}` not found.", ephemeral=True)
             return
@@ -231,12 +256,12 @@ class KanbanCog(commands.Cog):
         app_commands.Choice(name="In Progress", value="In Progress"),
         app_commands.Choice(name="In Review", value="In Review"),
         app_commands.Choice(name="Blocked", value="Blocked"),
-        app_commands.Choice(name="Done", value="Done")
+        app_commands.Choice(name="Done", value="Done"),
     ])
     async def task_move(self, interaction: discord.Interaction, task_id: int, status: app_commands.Choice[str]):
         guild_id = str(interaction.guild_id)
         success = self.db_move_task(guild_id, task_id, status.value)
-        
+
         if not success:
             await interaction.response.send_message(f"❌ Task `#{task_id}` not found.", ephemeral=True)
             return
@@ -250,23 +275,23 @@ class KanbanCog(commands.Cog):
         app_commands.Choice(name="In Progress", value="In Progress"),
         app_commands.Choice(name="In Review", value="In Review"),
         app_commands.Choice(name="Blocked", value="Blocked"),
-        app_commands.Choice(name="Done", value="Done")
+        app_commands.Choice(name="Done", value="Done"),
     ])
     async def task_board(
-        self, 
-        interaction: discord.Interaction, 
-        assignee: Optional[discord.Member] = None, 
-        status: Optional[app_commands.Choice[str]] = None
+        self,
+        interaction: discord.Interaction,
+        assignee: Optional[discord.Member] = None,
+        status: Optional[app_commands.Choice[str]] = None,
     ):
         guild_id = str(interaction.guild_id)
         assignee_name = assignee.display_name if assignee else None
         status_val = status.value if status else None
-        
+
         limit = 20
         offset = 0
         first = True
         statuses = [status_val] if status_val else ["Backlog", "To Do", "In Progress", "In Review", "Blocked", "Done"]
-        
+
         title_parts = []
         if assignee:
             title_parts.append(f"for {assignee.display_name}")
@@ -277,19 +302,23 @@ class KanbanCog(commands.Cog):
         while True:
             rows = self.db_get_board(guild_id, assignee_name=assignee_name, status_filter=status_val, limit=limit, offset=offset)
             if not rows and offset == 0:
-                embed = discord.Embed(title=f"📋 Server Kanban Board{title_suffix}", description="No tasks found.", color=discord.Color.blue())
+                embed = discord.Embed(
+                    title=f"📋 Server Kanban Board{title_suffix}",
+                    description="No tasks found.",
+                    color=discord.Color.blue(),
+                )
                 if first:
                     await interaction.response.send_message(embed=embed)
                 else:
                     await interaction.followup.send(embed=embed)
                 break
-            
+
             if not rows:
                 break
 
             page_num = (offset // limit) + 1
             embed = discord.Embed(title=f"📋 Server Kanban Board{title_suffix} (Page {page_num})", color=discord.Color.blue())
-            
+
             for s in statuses:
                 items = []
                 for r in rows:
@@ -330,6 +359,6 @@ class KanbanCog(commands.Cog):
 
         await interaction.response.send_message(embed=embed)
 
+
 async def setup(bot: commands.Bot):
     await bot.add_cog(KanbanCog(bot))
-
